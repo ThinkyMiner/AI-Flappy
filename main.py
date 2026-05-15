@@ -3,6 +3,8 @@ import neat
 import os
 import random
 import time
+import pickle
+import sys
 pygame.font.init()
 
 WIN_WIDTH = 500
@@ -13,6 +15,7 @@ PIPE_IMG = pygame.transform.scale2x(pygame.image.load(os.path.join("imgs", "pipe
 BASE_IMG = pygame.transform.scale2x(pygame.image.load(os.path.join("imgs", "base.png")))
 BG_IMG = pygame.transform.scale2x(pygame.image.load(os.path.join("imgs", "bg.png")))
 STAT_FONT = pygame.font.SysFont("comicsans", 50)
+GEN = 0
 
 class Bird:
     IMGS = BIRD_IMGS
@@ -146,7 +149,7 @@ class Base:
         win.blit(self.IMG, (self.x2, self.y))
 
 
-def draw_window(win, birds, pipes, base, score):
+def draw_window(win, birds, pipes, base, score, gen):
     win.blit(BG_IMG, (0, 0))
     for pipe in pipes:
         pipe.draw(win)
@@ -154,12 +157,20 @@ def draw_window(win, birds, pipes, base, score):
     text = STAT_FONT.render("Score: " + str(score), 1, (255, 255, 255))
     win.blit(text, (WIN_WIDTH - 10 - text.get_width(), 10))
 
+    text = STAT_FONT.render("Gen: " + str(gen), 1, (255, 255, 255))
+    win.blit(text, (10, 10))
+
+    text = STAT_FONT.render("Alive: " + str(len(birds)), 1, (255, 255, 255))
+    win.blit(text, (10, 50))
+
     base.draw(win)
     for bird in birds:
         bird.draw(win)
     pygame.display.update()
 
 def main(genomes, config):
+    global GEN
+    GEN += 1
     birds = []
     nets = []
     gets = []
@@ -184,9 +195,9 @@ def main(genomes, config):
         clock.tick(30)
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
-                run = False
                 pygame.quit()
-                quit()
+                sys.exit()
+
         pipe_ind = 0
         if len(birds) > 0:
             if len(pipes) > 1 and birds[0].x > pipes[0].x + pipes[0].PIPE_TOP.get_width():
@@ -202,24 +213,23 @@ def main(genomes, config):
             if output[0] > 0.5:
                 bird.jump()
 
-        bird.move()
         rem = []
         for pipe in pipes:
             pipe.move()
-            for x, bird in enumerate(birds):
+            for x in range(len(birds) - 1, -1, -1):
+                bird = birds[x]
                 if pipe.collide(bird):
                     gets[x].fitness -= 1
                     birds.pop(x)
                     nets.pop(x)
                     gets.pop(x)
+
                 if not pipe.passed and pipe.x < bird.x:
                     pipe.passed = True
                     add_pipe = True
+
             if pipe.x + pipe.PIPE_TOP.get_width() < 0:
                 rem.append(pipe)
-            
-            pipe.move()
-                
 
         if add_pipe:
             score += 1
@@ -231,14 +241,15 @@ def main(genomes, config):
         for r in rem:
             pipes.remove(r)
 
-        for x, bird in enumerate(birds):
-            if bird.y + bird.img.get_height() >= 700 or bird.y < 0 :
+        for x in range(len(birds) - 1, -1, -1):
+            bird = birds[x]
+            if bird.y + bird.img.get_height() >= 700 or bird.y < 0:
                 birds.pop(x)
                 nets.pop(x)
                 gets.pop(x)
 
         base.move()
-        draw_window(win, birds, pipes ,base, score)
+        draw_window(win, birds, pipes, base, score, GEN)
 
 
 #AI Part
@@ -249,7 +260,14 @@ def run(config_path):
     p.add_reporter(neat.StdOutReporter(True))
     stats = neat.StatisticsReporter()
     p.add_reporter(stats)
-    winner = p.run(main, 50)
+
+    try:
+        winner = p.run(main, 50)
+    except SystemExit:
+        winner = stats.best_genome()
+
+    with open("winner.pkl", "wb") as f:
+        pickle.dump(winner, f)
 
 if __name__ == "__main__":
     local_dir = os.path.dirname(__file__)
